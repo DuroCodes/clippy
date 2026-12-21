@@ -84,7 +84,13 @@ fn window_icon() -> egui::IconData {
         return egui::IconData::default();
     }
 
-    eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).unwrap_or_default()
+    #[cfg(target_os = "macos")]
+    let bytes: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon.png"));
+
+    #[cfg(not(target_os = "macos"))]
+    let bytes: &[u8] = include_bytes!("../assets/icon.png");
+
+    eframe::icon_data::from_png_bytes(bytes).unwrap_or_default()
 }
 
 #[cfg(target_os = "macos")]
