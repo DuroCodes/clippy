@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug)]
 pub struct Info {
@@ -171,17 +172,34 @@ impl Drop for FrameGrabber {
     }
 }
 
+fn tool_command(bin: PathBuf) -> Command {
+    #[allow(unused_mut)]
+    let mut command = Command::new(bin);
+
+    // The release build has no console, so Windows would open one per child process.
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    command
+}
+
 pub fn find_bin(name: &str) -> Option<PathBuf> {
+    let name = format!("{name}{}", env::consts::EXE_SUFFIX);
+
     let from_path = env::var_os("PATH").and_then(|path| {
         env::split_paths(&path)
-            .map(|dir| dir.join(name))
+            .map(|dir| dir.join(&name))
             .find(|candidate| candidate.is_file())
     });
 
     from_path.or_else(|| {
         ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
             .into_iter()
-            .map(|dir| Path::new(dir).join(name))
+            .map(|dir| Path::new(dir).join(&name))
             .find(|candidate| candidate.is_file())
     })
 }
@@ -190,7 +208,7 @@ pub fn probe(path: &Path) -> Result<Info, String> {
     let ffprobe =
         find_bin("ffprobe").ok_or("ffprobe was not found. Install FFmpeg and try again.")?;
 
-    let output = Command::new(ffprobe)
+    let output = tool_command(ffprobe)
         .args([
             "-v",
             "error",
@@ -265,7 +283,7 @@ fn has_audio(path: &Path) -> bool {
         return false;
     };
 
-    let output = Command::new(ffprobe)
+    let output = tool_command(ffprobe)
         .args([
             "-v",
             "error",
@@ -306,7 +324,7 @@ fn even_usize(n: i32) -> usize {
 pub fn grab(path: &Path, time: f64, width: usize, height: usize) -> Result<Frame, String> {
     let ffmpeg = find_bin("ffmpeg").ok_or("ffmpeg was not found. Install FFmpeg and try again.")?;
 
-    let output = Command::new(ffmpeg)
+    let output = tool_command(ffmpeg)
         .args(["-v", "error", "-ss", &format!("{time:.3}"), "-i"])
         .arg(path)
         .args([
@@ -374,7 +392,7 @@ pub fn play(
     let ffmpeg = find_bin("ffmpeg").ok_or("ffmpeg was not found. Install FFmpeg and try again.")?;
     let duration = (end - start).max(0.04);
 
-    let mut child = Command::new(ffmpeg)
+    let mut child = tool_command(ffmpeg)
         .args(["-v", "error", "-ss", &format!("{start:.3}"), "-i"])
         .arg(path)
         .args([
@@ -401,13 +419,20 @@ pub fn play(
     let stop = Arc::new(AtomicBool::new(false));
     let stop_thread = stop.clone();
     let frame_len = width * height * 4;
+    let started = Instant::now();
 
     thread::spawn(move || {
         let mut buf = vec![0u8; frame_len];
+        let mut index = 0u32;
         while !stop_thread.load(Ordering::Relaxed) {
             if stdout.read_exact(&mut buf).is_err() {
                 break;
             }
+
+            // ffmpeg decodes faster than real time, so hold each frame until it is due.
+            let due = Duration::from_secs_f64(f64::from(index) / fps);
+            thread::sleep(due.saturating_sub(started.elapsed()));
+            index += 1;
 
             let frame = Frame {
                 width,
@@ -444,7 +469,7 @@ pub fn export(
         &["-an"]
     };
 
-    let output = Command::new(ffmpeg)
+    let output = tool_command(ffmpeg)
         .args(["-y", "-v", "error", "-ss", &format!("{start:.3}"), "-i"])
         .arg(path)
         .args([
