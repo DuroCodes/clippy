@@ -5,6 +5,8 @@ tiny (~2.3 MB) video crop & trim tool
 > [!WARNING]
 > this tool requires [`ffmpeg`](https://ffmpeg.org) to be installed.
 
+on linux, building also needs the alsa headers (`libasound2-dev` on debian/ubuntu, `alsa-lib-devel` on fedora).
+
 ## usage
 
 ```sh

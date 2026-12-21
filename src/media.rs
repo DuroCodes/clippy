@@ -1,3 +1,4 @@
+use crate::audio::AudioPlayback;
 use std::env;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -7,6 +8,9 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+
+// pad or trim audio start so it lines up with video
+pub const AUDIO_ALIGN_FILTER: &str = "aresample=async=1:first_pts=0";
 
 #[derive(Clone, Debug)]
 pub struct Info {
@@ -195,7 +199,7 @@ pub fn find_bin(name: &str) -> Option<PathBuf> {
     from_path.or_else(fallback)
 }
 
-fn hidden_command(program: &Path) -> Command {
+pub fn hidden_command(program: &Path) -> Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -373,8 +377,10 @@ pub fn grab(path: &Path, time: f64, width: usize, height: usize) -> Result<Frame
 
 pub struct Playback {
     pub frames: Receiver<Frame>,
+    pub started: Instant,
     stop: Arc<AtomicBool>,
     child: Child,
+    _audio: Option<AudioPlayback>,
 }
 
 impl Playback {
@@ -396,6 +402,7 @@ pub fn play(
     width: usize,
     height: usize,
     fps: f64,
+    has_audio: bool,
 ) -> Result<Playback, String> {
     let ffmpeg = find_bin("ffmpeg").ok_or("ffmpeg was not found. Install FFmpeg and try again.")?;
     let duration = (end - start).max(0.04);
@@ -428,6 +435,9 @@ pub fn play(
     let stop_thread = stop.clone();
     let frame_len = width * height * 4;
     let started = Instant::now();
+    let audio = has_audio
+        .then(|| AudioPlayback::start(&ffmpeg, path, start, duration, started))
+        .flatten();
 
     thread::spawn(move || {
         let mut buf = vec![0u8; frame_len];
@@ -453,8 +463,10 @@ pub fn play(
 
     Ok(Playback {
         frames: rx,
+        started,
         stop,
         child,
+        _audio: audio,
     })
 }
 
