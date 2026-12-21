@@ -1,0 +1,31 @@
+# clippy
+
+tiny (~2.3 MB) video crop & trim tool
+
+> [!WARNING]
+> this tool requires [`ffmpeg`](https://ffmpeg.org) to be installed.
+
+## usage
+
+```sh
+cargo run --release -- path/to/video.mp4
+```
+
+or just drag & drop a video file onto the window.
+
+## shortcuts
+
+| Key                | Action                                             |
+| ------------------ | -------------------------------------------------- |
+| space              | play or pause                                      |
+| ← / →              | step 1 frame (⇧ for 10 frames)                     |
+| ⌘+ / ⌘− / ⌘0       | zoom in, out, or fit (scroll or right-drag to pan) |
+| ⇧-drag             | keep the current crop aspect                       |
+| alt-drag           | resize from center                                 |
+| ⌘-drag             | disable snapping                                   |
+| ⌘Z / ⇧⌘Z           | undo / redo crop                                   |
+| esc / double-click | reset crop                                         |
+| enter / ⌘e         | export                                             |
+| ⌘o                 | open a video                                       |
+
+export writes `name-clip.mp4` next to the original.
