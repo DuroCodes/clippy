@@ -11,7 +11,7 @@ const MIN_LOUDEST: f32 = 0.01;
 
 pub struct Waveform {
     levels: Vec<f32>,
-    incoming: Receiver<f32>,
+    incoming: Option<Receiver<f32>>,
     secs_per_level: f64,
 }
 
@@ -52,17 +52,21 @@ impl Waveform {
 
         Some(Self {
             levels: Vec::new(),
-            incoming,
+            incoming: Some(incoming),
             secs_per_level: samples_per_level / SAMPLE_RATE,
         })
     }
 
-    pub fn polled(self) -> (Self, bool) {
-        let received: Vec<f32> = std::iter::from_fn(|| self.incoming.try_recv().ok()).collect();
-        let (extra, loading) = match self.incoming.try_recv() {
-            Ok(level) => (Some(level), true),
-            Err(TryRecvError::Empty) => (None, true),
-            Err(TryRecvError::Disconnected) => (None, false),
+    pub fn polled(self) -> Self {
+        let Some(rx) = self.incoming else {
+            return self;
+        };
+
+        let received: Vec<f32> = rx.try_iter().collect();
+        let (extra, incoming) = match rx.try_recv() {
+            Ok(level) => (Some(level), Some(rx)),
+            Err(TryRecvError::Empty) => (None, Some(rx)),
+            Err(TryRecvError::Disconnected) => (None, None),
         };
         let levels = if received.is_empty() && extra.is_none() {
             self.levels
@@ -74,7 +78,15 @@ impl Waveform {
                 .collect()
         };
 
-        (Self { levels, ..self }, loading)
+        Self {
+            levels,
+            incoming,
+            ..self
+        }
+    }
+
+    pub fn is_loading(&self) -> bool {
+        self.incoming.is_some()
     }
 
     pub fn bars(&self, count: usize, secs: f64) -> impl Iterator<Item = f32> {

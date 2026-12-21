@@ -41,15 +41,6 @@ pub struct TimelineState {
     drag: Option<ActiveDrag>,
 }
 
-pub struct TimelineView<'a> {
-    pub info: &'a Info,
-    pub waveform: Option<&'a Waveform>,
-    pub time: f64,
-    pub trim_in: f64,
-    pub trim_out: f64,
-    pub playing: bool,
-}
-
 pub struct TimelineOutcome {
     pub trim_in: f64,
     pub trim_out: f64,
@@ -62,15 +53,15 @@ impl TimelineState {
         Self { drag: None }
     }
 
-    pub fn show(self, ui: &mut egui::Ui, view: TimelineView<'_>) -> (Self, TimelineOutcome) {
-        let TimelineView {
-            info,
-            waveform,
-            time,
-            trim_in,
-            trim_out,
-            playing,
-        } = view;
+    pub fn show(
+        self,
+        ui: &mut egui::Ui,
+        info: &Info,
+        waveform: Option<&Waveform>,
+        time: f64,
+        (trim_in, trim_out): (f64, f64),
+        playing: bool,
+    ) -> (Self, TimelineOutcome) {
         let is_trimmed = trim_in > 0.01 || trim_out < (info.duration - 0.01).max(0.0);
 
         let (toggle_play, reset_trim) = ui

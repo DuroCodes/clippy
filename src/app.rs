@@ -1,7 +1,7 @@
 use crate::crop::{self, AspectPreset, Rect};
 use crate::media::{self, Frame, FrameGrabber, Info, Playback};
 use crate::stage::StageState;
-use crate::timeline::{TimelineState, TimelineView};
+use crate::timeline::TimelineState;
 use crate::waveform::Waveform;
 use eframe::egui::{self, Color32, Key, Pos2, Stroke, StrokeKind};
 use std::path::PathBuf;
@@ -431,21 +431,17 @@ impl State {
             _ => self,
         };
 
-        let (waveform, loading_waveform) = match after_grab.waveform {
-            Some(waveform) => {
-                let (next, loading) = waveform.polled();
-                (Some(next), loading)
-            }
-            None => (None, false),
-        };
-        if loading_waveform {
-            ctx.request_repaint_after(Duration::from_millis(100));
-        }
-
         let after_waveform = Self {
-            waveform,
+            waveform: after_grab.waveform.map(Waveform::polled),
             ..after_grab
         };
+        if after_waveform
+            .waveform
+            .as_ref()
+            .is_some_and(Waveform::is_loading)
+        {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
 
         let after_play_frame = match after_waveform
             .playback
@@ -839,14 +835,11 @@ impl State {
 
                 let result = state.timeline.show(
                     ui,
-                    TimelineView {
-                        info,
-                        waveform: state.waveform.as_ref(),
-                        time: state.time,
-                        trim_in: state.trim_in,
-                        trim_out: state.trim_out,
-                        playing: state.playing,
-                    },
+                    info,
+                    state.waveform.as_ref(),
+                    state.time,
+                    (state.trim_in, state.trim_out),
+                    state.playing,
                 );
                 ui.add_space(6.0);
                 Some(result)

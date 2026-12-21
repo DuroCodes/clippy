@@ -111,7 +111,9 @@ impl Iterator for SampleQueue {
 
     fn next(&mut self) -> Option<f32> {
         let sample = self.current.next().or_else(|| {
-            self.current = std::iter::from_fn(|| self.chunks.try_recv().ok())
+            self.current = self
+                .chunks
+                .try_iter()
                 .find(|chunk| !chunk.is_empty())?
                 .into_iter();
             self.current.next()
