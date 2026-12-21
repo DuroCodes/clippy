@@ -1,6 +1,6 @@
 # clippy
 
-tiny (~2.3 MB) video crop & trim tool
+tiny (~2.5 MB) video crop & trim tool
 
 > [!WARNING]
 > this tool requires [`ffmpeg`](https://ffmpeg.org) to be installed.
