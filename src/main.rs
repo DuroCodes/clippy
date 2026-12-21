@@ -17,7 +17,9 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1100.0, 760.0])
             .with_min_inner_size([720.0, 480.0])
-            .with_title("Clippy"),
+            .with_title("Clippy")
+            .with_app_id("clippy")
+            .with_icon(window_icon()),
         ..Default::default()
     };
 
@@ -74,4 +76,30 @@ fn system_fonts() -> FontDefinitions {
 
 fn read_first(paths: &[&str]) -> Option<Vec<u8>> {
     paths.iter().find_map(|path| std::fs::read(path).ok())
+}
+
+fn window_icon() -> egui::IconData {
+    #[cfg(target_os = "macos")]
+    if is_app_bundle() {
+        return egui::IconData::default();
+    }
+
+    eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).unwrap_or_default()
+}
+
+#[cfg(target_os = "macos")]
+fn is_app_bundle() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| {
+            let macos = exe.parent()?;
+            let contents = macos.parent()?;
+            let bundle = contents.parent()?;
+            Some(
+                macos.file_name()? == "MacOS"
+                    && contents.file_name()? == "Contents"
+                    && bundle.extension()? == "app",
+            )
+        })
+        .unwrap_or(false)
 }
