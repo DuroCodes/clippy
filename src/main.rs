@@ -85,7 +85,7 @@ fn window_icon() -> egui::IconData {
     }
 
     #[cfg(target_os = "macos")]
-    let bytes: &[u8] = include_bytes!("../assets/icon-macos.png");
+    let bytes: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon.png"));
 
     #[cfg(not(target_os = "macos"))]
     let bytes: &[u8] = include_bytes!("../assets/icon.png");
