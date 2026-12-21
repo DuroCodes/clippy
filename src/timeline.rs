@@ -41,6 +41,15 @@ pub struct TimelineState {
     drag: Option<ActiveDrag>,
 }
 
+pub struct TimelineView<'a> {
+    pub info: &'a Info,
+    pub waveform: Option<&'a Waveform>,
+    pub time: f64,
+    pub trim_in: f64,
+    pub trim_out: f64,
+    pub playing: bool,
+}
+
 pub struct TimelineOutcome {
     pub trim_in: f64,
     pub trim_out: f64,
@@ -53,17 +62,15 @@ impl TimelineState {
         Self { drag: None }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn show(
-        self,
-        ui: &mut egui::Ui,
-        info: &Info,
-        waveform: Option<&Waveform>,
-        time: f64,
-        trim_in: f64,
-        trim_out: f64,
-        playing: bool,
-    ) -> (Self, TimelineOutcome) {
+    pub fn show(self, ui: &mut egui::Ui, view: TimelineView<'_>) -> (Self, TimelineOutcome) {
+        let TimelineView {
+            info,
+            waveform,
+            time,
+            trim_in,
+            trim_out,
+            playing,
+        } = view;
         let is_trimmed = trim_in > 0.01 || trim_out < (info.duration - 0.01).max(0.0);
 
         let (toggle_play, reset_trim) = ui
@@ -205,7 +212,7 @@ impl TimelineState {
             let max_height = track.height() - 14.0;
 
             for (n, level) in waveform
-                .bars(count, info.duration / count.max(1) as f64)
+                .bars(count, duration / count.max(1) as f64)
                 .enumerate()
             {
                 let x = track.left() + (n as f32 + 0.5) * WAVE_STEP;
@@ -218,6 +225,7 @@ impl TimelineState {
                     WAVE_KEPT
                 };
                 let center = Pos2::new(x, track.center().y);
+
                 painter.rect_filled(ERect::from_center_size(center, size), 1.0, color);
             }
         }

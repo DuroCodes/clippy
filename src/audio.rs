@@ -2,7 +2,7 @@ use crate::media;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::io::Read;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -10,15 +10,14 @@ use std::time::{Duration, Instant};
 const MAX_LAG_SECS: f64 = 0.04;
 
 pub struct AudioPlayback {
-    // Dropping the stream closes the channel, which ends the reader thread.
+    // dropping the stream closes the channel, ending the reader thread
     _stream: cpal::Stream,
     child: Child,
 }
 
 impl AudioPlayback {
-    /// Plays the sound of `path` in step with `started`, or returns `None` if it can't.
     pub fn start(
-        mut ffmpeg: Command,
+        ffmpeg: &Path,
         path: &Path,
         start: f64,
         duration: f64,
@@ -47,7 +46,7 @@ impl AudioPlayback {
             .ok()?;
         stream.play().ok()?;
 
-        let mut child = ffmpeg
+        let mut child = media::hidden_command(ffmpeg)
             .args(["-v", "error", "-ss", &format!("{start:.3}"), "-i"])
             .arg(path)
             .args(["-t", &format!("{duration:.3}"), "-map", "0:a:0"])
@@ -60,15 +59,28 @@ impl AudioPlayback {
         let mut stdout = child.stdout.take()?;
 
         thread::spawn(move || {
+            let chunk_bytes = channels as u64 * 4096;
+
             loop {
                 let mut bytes = Vec::new();
-                let mut chunk = stdout.by_ref().take(channels as u64 * 4096);
-                if chunk.read_to_end(&mut bytes).is_err() || bytes.is_empty() {
+                if stdout
+                    .by_ref()
+                    .take(chunk_bytes)
+                    .read_to_end(&mut bytes)
+                    .is_err()
+                    || bytes.is_empty()
+                {
                     return;
                 }
 
-                let samples = bytes.as_chunks().0.iter().map(|&b| f32::from_le_bytes(b));
-                if tx.send(samples.collect()).is_err() {
+                let samples: Vec<f32> = bytes
+                    .as_chunks()
+                    .0
+                    .iter()
+                    .map(|&b| f32::from_le_bytes(b))
+                    .collect();
+
+                if tx.send(samples).is_err() {
                     return;
                 }
             }
@@ -88,33 +100,49 @@ impl Drop for AudioPlayback {
     }
 }
 
-/// Fills output buffers from `chunks`, skipping samples if sound falls behind the clock.
+struct SampleQueue {
+    chunks: Receiver<Vec<f32>>,
+    current: std::vec::IntoIter<f32>,
+    consumed: usize,
+}
+
+impl Iterator for SampleQueue {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        let sample = self.current.next().or_else(|| {
+            self.current = std::iter::from_fn(|| self.chunks.try_recv().ok())
+                .find(|chunk| !chunk.is_empty())?
+                .into_iter();
+            self.current.next()
+        })?;
+
+        self.consumed += 1;
+        Some(sample)
+    }
+}
+
 fn synced_output(
     chunks: Receiver<Vec<f32>>,
     channels: usize,
     rate: u32,
 ) -> impl FnMut(&mut [f32], Duration) {
     let samples_in = move |secs: f64| (secs * f64::from(rate)) as usize * channels;
-    let mut current = Vec::new().into_iter();
-    let mut consumed = 0;
+    let mut queue = SampleQueue {
+        chunks,
+        current: Vec::new().into_iter(),
+        consumed: 0,
+    };
 
     move |out, elapsed| {
         let due = samples_in(elapsed.as_secs_f64());
-        let late = due > consumed + samples_in(MAX_LAG_SECS);
-        let mut next = || {
-            while current.len() == 0 {
-                current = chunks.try_recv().ok()?.into_iter();
-            }
-            consumed += 1;
-            current.next().map(|sample| (sample, consumed))
-        };
 
-        if late {
-            while next().is_some_and(|(_, consumed)| consumed < due) {}
+        if due > queue.consumed + samples_in(MAX_LAG_SECS) {
+            let skip = due - queue.consumed;
+            let _ = queue.by_ref().take(skip).count();
         }
-        for sample in out {
-            *sample = next().map_or(0.0, |(sample, _)| sample);
-        }
+
+        out.fill_with(|| queue.next().unwrap_or(0.0));
     }
 }
 
@@ -124,13 +152,14 @@ mod tests {
 
     #[test]
     fn skips_ahead_only_when_late() {
-        // Two channels at 1000 Hz, each sample holding its time in milliseconds.
         let play = |millis| {
             let (tx, rx) = mpsc::channel();
             tx.send((0..600).flat_map(|n| [n as f32; 2]).collect())
                 .unwrap();
+
             let mut out = [9.0; 4];
             synced_output(rx, 2, 1000)(&mut out, Duration::from_millis(millis));
+
             out
         };
 

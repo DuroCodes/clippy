@@ -1,7 +1,7 @@
 use crate::crop::{self, AspectPreset, Rect};
 use crate::media::{self, Frame, FrameGrabber, Info, Playback};
 use crate::stage::StageState;
-use crate::timeline::TimelineState;
+use crate::timeline::{TimelineState, TimelineView};
 use crate::waveform::Waveform;
 use eframe::egui::{self, Color32, Key, Pos2, Stroke, StrokeKind};
 use std::path::PathBuf;
@@ -137,11 +137,10 @@ impl State {
             .grabber
             .request(path.clone(), 0.0, preview.0, preview.1);
 
-        let waveform = if info.has_audio {
-            Waveform::load(&path, info.duration)
-        } else {
-            None
-        };
+        let waveform = info
+            .has_audio
+            .then(|| Waveform::load(&path, info.duration))
+            .flatten();
 
         Self {
             path: Some(path),
@@ -225,6 +224,7 @@ impl State {
             stopped.preview.0,
             stopped.preview.1,
             info.fps.min(30.0),
+            info.has_audio,
         ) {
             Ok(playback) => Self {
                 play_started: Some(playback.started),
@@ -423,7 +423,7 @@ impl State {
     }
 
     fn polled(self, ctx: &egui::Context) -> Self {
-        let mut after_grab = match self.grabber.poll() {
+        let after_grab = match self.grabber.poll() {
             Some(Ok(frame)) => Self {
                 error: None,
                 ..self.with_frame(ctx, frame)
@@ -431,17 +431,29 @@ impl State {
             _ => self,
         };
 
-        if after_grab.waveform.as_mut().is_some_and(Waveform::poll) {
+        let (waveform, loading_waveform) = match after_grab.waveform {
+            Some(waveform) => {
+                let (next, loading) = waveform.polled();
+                (Some(next), loading)
+            }
+            None => (None, false),
+        };
+        if loading_waveform {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
 
-        let after_play_frame = match after_grab
+        let after_waveform = Self {
+            waveform,
+            ..after_grab
+        };
+
+        let after_play_frame = match after_waveform
             .playback
             .as_ref()
             .and_then(Playback::latest_frame)
         {
-            Some(frame) => after_grab.with_frame(ctx, frame),
-            None => after_grab,
+            Some(frame) => after_waveform.with_frame(ctx, frame),
+            None => after_waveform,
         };
 
         let after_clock = if after_play_frame.playing {
@@ -827,12 +839,14 @@ impl State {
 
                 let result = state.timeline.show(
                     ui,
-                    info,
-                    state.waveform.as_ref(),
-                    state.time,
-                    state.trim_in,
-                    state.trim_out,
-                    state.playing,
+                    TimelineView {
+                        info,
+                        waveform: state.waveform.as_ref(),
+                        time: state.time,
+                        trim_in: state.trim_in,
+                        trim_out: state.trim_out,
+                        playing: state.playing,
+                    },
                 );
                 ui.add_space(6.0);
                 Some(result)

@@ -9,7 +9,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-// Pads or trims the start of the sound so that it lines up with the picture.
+// pad or trim audio start so it lines up with video
 pub const AUDIO_ALIGN_FILTER: &str = "aresample=async=1:first_pts=0";
 
 #[derive(Clone, Debug)]
@@ -402,6 +402,7 @@ pub fn play(
     width: usize,
     height: usize,
     fps: f64,
+    has_audio: bool,
 ) -> Result<Playback, String> {
     let ffmpeg = find_bin("ffmpeg").ok_or("ffmpeg was not found. Install FFmpeg and try again.")?;
     let duration = (end - start).max(0.04);
@@ -434,7 +435,9 @@ pub fn play(
     let stop_thread = stop.clone();
     let frame_len = width * height * 4;
     let started = Instant::now();
-    let audio = AudioPlayback::start(hidden_command(&ffmpeg), path, start, duration, started);
+    let audio = has_audio
+        .then(|| AudioPlayback::start(&ffmpeg, path, start, duration, started))
+        .flatten();
 
     thread::spawn(move || {
         let mut buf = vec![0u8; frame_len];
