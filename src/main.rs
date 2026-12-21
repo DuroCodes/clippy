@@ -1,10 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod audio;
 mod crop;
 mod media;
 mod stage;
 mod timeline;
+mod waveform;
 
 use eframe::egui::{self, FontData, FontDefinitions, FontFamily};
 use std::collections::BTreeMap;

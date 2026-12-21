@@ -1,4 +1,5 @@
 use crate::media::Info;
+use crate::waveform::Waveform;
 use eframe::egui::{
     self, Color32, CornerRadius, CursorIcon, FontId, Pos2, Rect as ERect, Sense, Stroke, Vec2,
 };
@@ -13,6 +14,11 @@ const TRACK_ACTIVE: Color32 = Color32::from_rgb(66, 66, 70);
 const TRIM_YELLOW: Color32 = Color32::from_rgb(245, 200, 56);
 const TRIM_YELLOW_HOT: Color32 = Color32::from_rgb(255, 218, 92);
 const HANDLE_GRIP: Color32 = Color32::from_rgb(40, 34, 14);
+const WAVE_BAR: f32 = 2.0;
+const WAVE_STEP: f32 = 3.0;
+const WAVE_TRIMMED: Color32 = Color32::from_rgb(74, 74, 78);
+const WAVE_KEPT: Color32 = Color32::from_rgb(160, 160, 168);
+const WAVE_PLAYED: Color32 = Color32::from_rgb(245, 208, 96);
 const PLAYHEAD: Color32 = Color32::WHITE;
 const PLAYHEAD_SHADOW: Color32 = Color32::from_black_alpha(150);
 const PILL_BG: Color32 = Color32::from_rgba_premultiplied(16, 16, 18, 220);
@@ -47,10 +53,12 @@ impl TimelineState {
         Self { drag: None }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn show(
         self,
         ui: &mut egui::Ui,
         info: &Info,
+        waveform: Option<&Waveform>,
         time: f64,
         trim_in: f64,
         trim_out: f64,
@@ -88,7 +96,7 @@ impl TimelineState {
 
         ui.add_space(6.0);
 
-        let height = 34.0;
+        let height = if info.has_audio { 56.0 } else { 34.0 };
         let (response, painter) = ui.allocate_painter(
             Vec2::new(ui.available_width(), height),
             Sense::click_and_drag(),
@@ -191,6 +199,28 @@ impl TimelineState {
             Pos2::new(out_x, track.bottom()),
         );
         painter.rect_filled(kept_rect, 0.0, TRACK_ACTIVE);
+
+        if let Some(waveform) = waveform {
+            let count = (track.width() / WAVE_STEP) as usize;
+            let max_height = track.height() - 14.0;
+
+            for (n, level) in waveform
+                .bars(count, info.duration / count.max(1) as f64)
+                .enumerate()
+            {
+                let x = track.left() + (n as f32 + 0.5) * WAVE_STEP;
+                let size = Vec2::new(WAVE_BAR, (level * max_height).max(WAVE_BAR));
+                let color = if x < in_x || x > out_x {
+                    WAVE_TRIMMED
+                } else if x < play_x {
+                    WAVE_PLAYED
+                } else {
+                    WAVE_KEPT
+                };
+                let center = Pos2::new(x, track.center().y);
+                painter.rect_filled(ERect::from_center_size(center, size), 1.0, color);
+            }
+        }
 
         let active_kind = next_drag.map(|d| d.kind).or(hover_target);
         draw_bracket(

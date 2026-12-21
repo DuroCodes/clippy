@@ -2,11 +2,12 @@ use crate::crop::{self, AspectPreset, Rect};
 use crate::media::{self, Frame, FrameGrabber, Info, Playback};
 use crate::stage::StageState;
 use crate::timeline::TimelineState;
+use crate::waveform::Waveform;
 use eframe::egui::{self, Color32, Key, Pos2, Stroke, StrokeKind};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const MAX_UNDO: usize = 50;
 const MIN_CLIP_SECS: f64 = 0.04;
@@ -56,6 +57,7 @@ struct State {
     play_origin: f64,
     playback: Option<Playback>,
     grabber: FrameGrabber,
+    waveform: Option<Waveform>,
     export_rx: Option<Receiver<Result<PathBuf, String>>>,
     last_export: Option<PathBuf>,
     status: String,
@@ -96,6 +98,7 @@ impl State {
             play_origin: 0.0,
             playback: None,
             grabber: FrameGrabber::new(),
+            waveform: None,
             export_rx: None,
             last_export: None,
             status: "Open a video, or drop one here.".into(),
@@ -134,9 +137,16 @@ impl State {
             .grabber
             .request(path.clone(), 0.0, preview.0, preview.1);
 
+        let waveform = if info.has_audio {
+            Waveform::load(&path, info.duration)
+        } else {
+            None
+        };
+
         Self {
             path: Some(path),
             info: Some(info.clone()),
+            waveform,
             preview,
             still,
             frame_is_hi_res: false,
@@ -217,9 +227,9 @@ impl State {
             info.fps.min(30.0),
         ) {
             Ok(playback) => Self {
+                play_started: Some(playback.started),
                 playback: Some(playback),
                 playing: true,
-                play_started: Some(Instant::now()),
                 play_origin: start,
                 ..stopped
             },
@@ -413,13 +423,17 @@ impl State {
     }
 
     fn polled(self, ctx: &egui::Context) -> Self {
-        let after_grab = match self.grabber.poll() {
+        let mut after_grab = match self.grabber.poll() {
             Some(Ok(frame)) => Self {
                 error: None,
                 ..self.with_frame(ctx, frame)
             },
             _ => self,
         };
+
+        if after_grab.waveform.as_mut().is_some_and(Waveform::poll) {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
 
         let after_play_frame = match after_grab
             .playback
@@ -814,6 +828,7 @@ impl State {
                 let result = state.timeline.show(
                     ui,
                     info,
+                    state.waveform.as_ref(),
                     state.time,
                     state.trim_in,
                     state.trim_out,
