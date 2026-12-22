@@ -7,6 +7,14 @@ tiny (~2.5 MB) video crop & trim tool
 
 on linux, building also needs the alsa headers (`libasound2-dev` on debian/ubuntu, `alsa-lib-devel` on fedora).
 
+## install
+
+on macOS via [Homebrew](https://brew.sh) (compiles from source, installs `ffmpeg` and `Clippy.app`):
+
+```sh
+brew install durocodes/tap/clippy
+```
+
 ## usage
 
 ```sh
